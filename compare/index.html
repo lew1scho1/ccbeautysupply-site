@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!--
+  연결 대상 제한(계획서 3.1). 이 줄의 connect-src 는 js/config.js 의 ENTRY_ORIGINS 와 같게 맞춘다.
+  - script-src 'wasm-unsafe-eval' : MediaPipe wasm 을 불러오는 데 필요
+  - style-src sha256-… : two-up 이 <style> 을 스스로 끼워 넣는다(vendor/two-up/README.md). 해시 둘은 브라우저에서 읽었다: 앞은 two-up 의 CSS 3,028자, 뒤는 빈 문자열(그 <style> 이 비어 있는 채로 붙었다가 글이 채워질 때 한 번 더 검사된다).
+    two-up 을 다시 받아(버전이 바뀌면) 이 해시도 다시 구한다 — vendor/two-up/README.md
+  - 사진은 blob: 주소로만 다룬다(img-src blob:). 서버·URL·Cache API 로 가지 않는다.
+-->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'sha256-sElVftGD15pRcjEoDCb+AJvvvFskLFXaeYvk/FjuhA0=' 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' https://lew-cc-server-1.tail80d772.ts.net; worker-src 'self' blob:; font-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="light">
+<title>Photo Compare — CC Beauty Supply</title>
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="vendor/img-comparison-slider/styles.css">
+</head>
+<body>
+<div id="app">
+
+  <header class="top">
+    <span class="brand">CC Beauty Supply</span>
+    <span id="stepname" class="stepname"></span>
+  </header>
+
+  <div id="banner" class="banner" role="status" aria-live="polite" hidden></div>
+  <button id="retry-clear" class="ghost retry-clear" type="button" hidden>Try deleting again</button>
+
+  <!-- 1. 가입 -->
+  <main id="s-signup" class="screen" hidden>
+    <h1>Try wigs side by side — free for CC Beauty members</h1>
+    <form id="signup-form" novalidate autocomplete="off">
+      <div class="name-row">
+        <div>
+          <label for="f-name">First name</label>
+          <input id="f-name" name="first_name" type="text" inputmode="text" autocomplete="off" autocapitalize="words" maxlength="40" required aria-describedby="e-first_name">
+          <p class="err" id="e-first_name" hidden></p>
+        </div>
+        <div>
+          <label for="f-initial">Last name initial</label>
+          <input id="f-initial" name="last_initial" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" maxlength="1" required aria-describedby="e-last_initial">
+          <!-- 잘못된 칸 바로 밑에 안내(DEC 11 사장님 — 성 이니셜만 틀렸는데 이름 밑에 떠서 헷갈림) -->
+          <p class="err" id="e-last_initial" hidden></p>
+        </div>
+      </div>
+
+      <label for="f-phone">Mobile number</label>
+      <input id="f-phone" name="phone" type="tel" inputmode="numeric" autocomplete="off" placeholder="555-555-5555" maxlength="20" required>
+      <p class="err" id="e-phone" hidden></p>
+
+      <!-- 봇용 숨은 칸. 사람 눈·키보드·자동완성에 안 걸리게 한다. 값이 있으면 서버가 조용히 버린다. -->
+      <div class="hp" aria-hidden="true">
+        <label for="f-hp">Leave this empty</label>
+        <input id="f-hp" name="hp" type="text" tabindex="-1" autocomplete="off" value="">
+      </div>
+
+      <label class="check">
+        <input id="f-consent" name="consent" type="checkbox">
+        <span>Request my CC Beauty member account with this name and number (for your points). We won't send promotions.</span>
+      </label>
+      <p class="err" id="e-consent" hidden></p>
+
+      <p class="small">If you're under 13, please ask a parent or guardian to sign up.</p>
+      <p class="small">Photos stay on this phone. <a id="privacy-link" href="#" target="_blank" rel="noopener noreferrer">Privacy Policy</a></p>
+
+      <p class="err" id="e-form" hidden></p>
+      <button id="btn-signup" class="primary" type="submit" disabled>Continue</button>
+    </form>
+  </main>
+
+  <!-- 2. 촬영 -->
+  <main id="s-camera" class="screen" hidden>
+    <ol id="slots" class="slots" aria-label="Photos"></ol>
+
+    <div id="camwrap" class="camwrap">
+      <video id="video" playsinline muted></video>
+      <svg class="guide" viewBox="0 0 300 400" aria-hidden="true" preserveAspectRatio="xMidYMid slice">
+        <!-- 얼굴선만(DEC 10 사장님 「어깨선을 차라리 빼」). 이마선에서 평평하게 깎고 턱까지 — 머리 윗부분은 가발이 덮으니 맞추지 않는다.
+             화면 가운데보다 조금 아래(이마선 28%·턱 69%) — 폰을 얼굴 정면이나 조금 아래에서 들어도 맞고, 머리 위에 공간이 남아 맞춘 뒤 위가 비지 않는다. -->
+        <path d="M100 112 L200 112 Q218 112 219 132 L221 180 C221 230 192 274 150 278 C108 274 79 230 79 180 L81 132 Q82 112 100 112 Z" />
+        <!-- 얼굴 가운데 세로선 — 코를 맞춰 얼굴이 좌우로 돌아가지 않게(DEC 11 사장님) -->
+        <line class="midline" x1="150" y1="126" x2="150" y2="264" />
+      </svg>
+      <div id="countdown" class="countdown" hidden></div>
+      <div id="cam-msg" class="cam-msg" hidden></div>
+    </div>
+
+    <div class="meter" aria-live="off">
+      <span id="bright-label">Brightness</span>
+      <div class="bar"><div id="bright-bar" class="fill"></div></div>
+      <span id="bright-num" class="num"></span>
+    </div>
+    <p id="cam-hint" class="small hint"></p>
+
+    <div class="controls">
+      <button id="btn-flip" class="ghost" type="button">Switch camera</button>
+      <button id="btn-shutter" class="shutter" type="button" aria-label="Take photo"></button>
+      <button id="btn-timer" class="ghost" type="button" aria-pressed="true">Timer 3s</button>
+    </div>
+    <div class="controls second">
+      <button id="btn-torch" class="ghost" type="button" hidden>Light</button>
+      <button id="btn-next" class="primary" type="button" disabled>Next: compare</button>
+    </div>
+  </main>
+
+  <!-- 3. 맞추기 -->
+  <main id="s-align" class="screen" hidden>
+    <ol id="slots2" class="slots" aria-label="Photos"></ol>
+    <div id="alignwrap" class="alignwrap">
+      <canvas id="aligncanvas" aria-label="Aligned photo"></canvas>
+    </div>
+    <p id="align-msg" class="align-msg" role="status"></p>
+    <p class="small hint">Drag to move, pinch to zoom.</p>
+    <div class="controls second">
+      <button id="btn-zoom-out" class="ghost" type="button" aria-label="Zoom out">−</button>
+      <button id="btn-zoom-in" class="ghost" type="button" aria-label="Zoom in">+</button>
+      <button id="btn-reset" class="ghost" type="button">Reset</button>
+      <button id="btn-retake" class="ghost" type="button">Retake</button>
+    </div>
+    <div class="controls second">
+      <button id="btn-back-cam" class="ghost" type="button">Back to camera</button>
+      <button id="btn-compare" class="primary" type="button">Compare</button>
+    </div>
+  </main>
+
+  <!-- 4. 비교·저장 -->
+  <main id="s-compare" class="screen" hidden>
+    <div class="pick">
+      <div class="pickrow"><span>Left</span><div id="pick-a" class="chips" role="radiogroup" aria-label="Left photo"></div></div>
+      <div class="pickrow"><span>Right</span><div id="pick-b" class="chips" role="radiogroup" aria-label="Right photo"></div></div>
+    </div>
+    <p id="align-note" class="align-note" role="status" hidden></p>
+    <div class="slider-wrap">
+      <div id="slider-host" class="slider-host"></div>
+      <div id="saved-ask" class="saved-ask" role="group" aria-label="Save confirmation" hidden>
+        <p>Did you save the photos to your phone?</p>
+        <div class="controls second">
+          <button id="saved-yes" class="primary" type="button">Yes, saved</button>
+          <button id="saved-no" class="ghost" type="button">Not yet</button>
+        </div>
+      </div>
+    </div>
+
+    <fieldset id="lab" class="lab" hidden>
+      <legend>Slider (lab)</legend>
+      <label><input type="radio" name="slider" value="img-comparison-slider" checked> img-comparison-slider</label>
+      <label><input type="radio" name="slider" value="two-up"> two-up</label>
+    </fieldset>
+
+    <div class="controls second">
+      <button id="btn-save" class="primary" type="button" disabled>Save photos</button>
+      <button id="btn-save-pair" class="primary" type="button" disabled>Save this comparison</button>
+    </div>
+    <p id="save-msg" class="save-msg" role="status"></p>
+    <p class="small">Photos never leave this phone through us. Where you save or share them (like cloud photo backup) is your choice.</p>
+
+    <pre id="debug" class="debug" hidden></pre>
+
+    <div id="fallback" class="fallback" hidden>
+      <p>Your phone can't open the save sheet from here. Press and hold a photo to save it.</p>
+      <div id="fallback-imgs" class="fallback-imgs"></div>
+    </div>
+
+    <div class="controls second">
+      <button id="btn-back-align" class="ghost" type="button">Back</button>
+      <button id="btn-done" class="danger" type="button">Done</button>
+    </div>
+  </main>
+
+  <!-- 5. 끝 -->
+  <main id="s-done" class="screen" hidden>
+    <h1>Done</h1>
+    <p id="done-msg">Photos were deleted from this page. Copies you saved or shared to your phone aren't deleted.</p>
+    <button id="btn-restart" class="primary" type="button">Start over</button>
+  </main>
+
+  <!-- 확인 창 -->
+  <div id="modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-text" hidden>
+    <div class="box">
+      <p id="modal-text"></p>
+      <div class="controls second">
+        <button id="modal-no" class="ghost" type="button">Go back</button>
+        <button id="modal-yes" class="danger" type="button">Delete photos</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
