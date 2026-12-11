@@ -43,7 +43,10 @@ export async function mount(host, choice, urlA, urlB, labelA, labelB, aborted = 
     await loadImgSlider()
     if (aborted()) return
     const el = document.createElement("img-comparison-slider")
-    el.append(img(urlA, "first", labelA), img(urlB, "second", labelB))
+    const h = document.createElement("div")
+    h.slot = "handle"
+    h.className = "bar-handle"
+    el.append(img(urlA, "first", labelA), img(urlB, "second", labelB), h)
     host.replaceChildren(el)
   }
 }

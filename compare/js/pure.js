@@ -377,3 +377,39 @@ export function signupMode({ submitUrl, hostname, search }) {
   if (p.get("dev") === "1") return "mock:ok"
   return "unavailable"
 }
+
+// ── 화면 틀(3:4 사진 영역) 크기 — 스크롤 없이 한 화면(DEC 10·11 「무조건 화면 스크롤 안 생기게」) ──
+// availW: 틀이 쓸 수 있는 폭, A: 화면 본문 높이, T: 틀 위에 놓인 줄들의 높이(간격 포함), D: 아래 독의 높이.
+// 틀 아래 독이 사진 아래쪽(턱선 아래)을 겹쳐 덮을 수 있다: 겹침 r = 0.18(틀 높이의 18%), 틀 폭이 220 미만이면 0.26(상한 — 턱 278/400=69.5% 아래 여유).
+// 반환 {W, H, overlap}: W 는 정수 px(틀 너비), H = W×4/3(실제 높이), overlap = 독이 틀을 덮는 px(올림 — 합이 A 를 넘지 않게).
+export const FRAME_OVERLAP = { R: 0.18, R_MAX: 0.26, W_MIN_SOFT: 220 }
+export function fitFrame({ availW, A, T, D }) {
+  const room = A - T - D
+  const maxH = (availW * 4) / 3
+  let H
+  if (maxH <= room) H = maxH                                    // 겹침 없이 들어간다
+  else {
+    H = room / (1 - FRAME_OVERLAP.R)
+    if (Math.floor((Math.min(H, maxH) * 3) / 4) < FRAME_OVERLAP.W_MIN_SOFT) H = room / (1 - FRAME_OVERLAP.R_MAX)
+    H = Math.min(H, maxH)
+  }
+  const W = Math.max(1, Math.floor((H * 3) / 4))
+  const Hf = (W * 4) / 3
+  return { W, H: Hf, overlap: Math.max(0, Math.ceil(Hf - room - 1e-9)) }
+}
+
+// ── 밝기 칩(B2, DEC 11 「스티치 방식」) ──
+// v: 지금 영상의 평균 밝기(0~255) 또는 null, ref: 첫 사진(기준)의 밝기 또는 null. 반환 null(칩 숨김) | {level, text}
+// level: "good" | "dark" | "bright". 경계(DARK·BRIGHT·MATCH)는 「좋음」 쪽.
+export function lightState(v, ref, cfg) {
+  if (v === null || v === undefined || !Number.isFinite(v)) return null
+  const BRIGHT_TEXT = "Too bright · Step out of direct light"
+  if (ref === null || ref === undefined || !Number.isFinite(ref)) {
+    if (v < cfg.DARK) return { level: "dark", text: "Turn toward light" }
+    if (v > cfg.BRIGHT) return { level: "bright", text: BRIGHT_TEXT }
+    return { level: "good", text: "Lighting: Good" }
+  }
+  if (v < ref - cfg.MATCH) return { level: "dark", text: "Turn toward light" }
+  if (v > ref + cfg.MATCH) return { level: "bright", text: BRIGHT_TEXT }
+  return { level: "good", text: "Lighting: Good match" }
+}

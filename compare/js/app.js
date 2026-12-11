@@ -2,7 +2,7 @@
 // 사진은 이 파일이 만드는 blob·canvas·IndexedDB 에만 있다. fetch·URL·Cache API 로 내보내는 코드는 없다(egress.js 가 막고 센다).
 import "./egress.js"                                  // 반드시 첫 줄: 이후 모든 모듈의 요청을 감싼다
 import { CONFIG, isDevHost } from "./config.js"
-import { normalizeName, normalizeInitial, normalizePhone, formatPhoneInput, targetFromRef, assessPhoto, faceRectInFrame, gammaToMatch, faceEllipseInFrame, finalMatrix, coverZoom, zoomAbout, eyeInfo, cropWidth, pickRefIndex, qualityReason, headroomOk } from "./pure.js"
+import { normalizeName, normalizeInitial, normalizePhone, formatPhoneInput, targetFromRef, assessPhoto, faceRectInFrame, gammaToMatch, faceEllipseInFrame, finalMatrix, coverZoom, zoomAbout, eyeInfo, cropWidth, pickRefIndex, qualityReason, headroomOk, fitFrame, lightState } from "./pure.js"
 import { openStore } from "./store.js"
 import * as cam from "./camera.js"
 import * as align from "./align.js"
@@ -70,6 +70,8 @@ const state = {
   screen: null,
   aligned: false,
   pair: [null, null],
+  side: 0,               // 비교 화면에서 지금 고르는 쪽 (0 = Left, 1 = Right)
+  lastV: null,           // 마지막으로 잰 카메라 밝기
   files: null,           // { key, all: File[], pair: File }
   saved: false,          // 현재 사진·결과를 폰에 저장했다고 손님이 확인했는가
   savedScope: null,      // "all"(맞춘 사진 4장 저장) | "pair"(비교 이미지만 저장)
@@ -80,7 +82,7 @@ const state = {
 
 // ───────────── 화면 공통 ─────────────
 const SCREENS = ["signup", "camera", "align", "compare", "done"]
-const NAMES = { signup: "Sign up", camera: "Take photos", align: "Line up", compare: "Compare", done: "" }
+const NAMES = { signup: "Step 1 · Sign up", camera: "", align: "Line up", compare: "Compare", done: "" }
 
 function show(name) {
   flushPaint()                                 // 미뤄 둔 맞춤 그리기를 화면을 떠나기 전에 끝낸다(bump 가 지우기 전에)
@@ -89,9 +91,58 @@ function show(name) {
   if (name !== "compare") { hideFallback(); hideSavedAsk() }   // 비교 화면을 떠나면 남은 저장 이미지·확인 질문을 거둔다
   state.screen = name
   for (const s of SCREENS) $("s-" + s).hidden = s !== name
-  $("stepname").textContent = NAMES[name]
+  $("app").dataset.screen = name
+  $("brand").textContent = name === "signup" ? "CC Beauty Supply" : "CC Beauty"
+  if (name !== "camera") $("light-chip").hidden = true
+  refreshStep()
   window.scrollTo(0, 0)
   state.store?.touch()
+  fitFrames()
+}
+
+function refreshStep() {
+  $("stepname").textContent = state.screen === "camera" ? `${state.photos.length} / ${CONFIG.MAX_PHOTOS}` : NAMES[state.screen] ?? ""
+}
+
+// ───────────── 틀 크기(3:4 사진 영역이 한 화면에 들어가게) ─────────────
+// 위쪽 띠(T)·독(D)·화면(A)을 재서 틀 너비를 정한다(pure.fitFrame). 값은 CSS 변수로만 넣는다(CSP 때문에 인라인 style 없음).
+const topZone = () => ({ camera: $("slots"), align: $("slots2"), compare: $("cmp-top") })[state.screen] || $("top")
+let lastFloat = ""
+function placeFloat() {
+  const r = topZone().getBoundingClientRect()
+  if (!r.height) return
+  const v = Math.round(r.bottom + 6) + "px"
+  if (v !== lastFloat) { lastFloat = v; document.documentElement.style.setProperty("--float-top", v) }
+}
+const fitLast = {}
+function fitFrames() {
+  placeFloat()
+  const onCam = state.screen === "camera"
+  if (!onCam && state.screen !== "compare") return
+  const main = $(onCam ? "s-camera" : "s-compare")
+  const dock = $(onCam ? "cam-dock" : "cmp-dock")
+  const availW = main.clientWidth, A = main.clientHeight
+  if (!availW || !A || !dock.offsetHeight) return
+  const T = $(onCam ? "slots" : "cmp-top").offsetHeight + 8
+  const D = dock.offsetHeight + 8
+  const { W, overlap } = fitFrame({ availW, A, T, D })
+  const key = `${W}|${overlap}`
+  if (fitLast[main.id] === key) return
+  fitLast[main.id] = key
+  main.style.setProperty("--frame-w", W + "px")
+  main.style.setProperty("--overlap", overlap + "px")
+}
+function setupFit() {
+  let raf = 0
+  const kick = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; fitFrames() }) }
+  const ro = new ResizeObserver(kick)
+  for (const id of ["s-camera", "s-compare", "slots", "cam-dock", "cmp-dock", "cmp-top"]) ro.observe($(id))
+  addEventListener("resize", kick)
+  addEventListener("orientationchange", kick)
+  document.fonts?.ready.then(kick)
+  // 아이콘 글꼴이 실제로 올라온 것을 확인한 뒤에만 아이콘을 보인다(안 되면 이름 글자가 새어 나오지 않게 숨긴 채로 둔다)
+  document.fonts?.load("400 24px 'Material Symbols Outlined'", "timer")
+    .then((f) => { if (f && f.length) { document.documentElement.classList.add("icons-ready"); kick() } }, () => {})
 }
 
 // 알림은 누르면 닫힌다(DEC 11 사장님). 3시간 정리 같은 일상 정리는 아예 알리지 않는다.
@@ -99,6 +150,7 @@ function banner(text) {
   const b = $("banner")
   b.textContent = text || ""
   b.hidden = !text
+  placeFloat()
 }
 
 // 지우지 못한 사진이 이 브라우저에 남아 있을 때의 안내(표시를 못 남겼으면 더 분명히). 「다시 지우기」 단추도 같이 맞춘다.
@@ -156,33 +208,44 @@ const sortPhotos = () => state.photos.sort((a, b) => a.slot - b.slot)
 
 function renderSlots(ol, mode) {
   ol.replaceChildren()
+  const target = mode === "camera" ? (state.retakeSlot ?? nextFreeSlot()) : null
   for (let n = 1; n <= CONFIG.MAX_PHOTOS; n++) {
     const li = document.createElement("li")
     const b = document.createElement("button")
     b.type = "button"
     const p = byslot(n)
+    const bad = !!p && unaligned(p)
     const num = document.createElement("span")
     num.className = "n"
     num.textContent = String(n)
     if (p) {
       b.classList.add("filled")
+      if (bad) b.classList.add("unaligned")
       const img = document.createElement("img")
       img.alt = ""
       img.src = p.thumb
       b.append(img)
-      b.setAttribute("aria-label", mode === "camera" ? `Photo ${n}. Tap to retake` : `Photo ${n}`)
+      b.setAttribute("aria-label", (mode === "camera" ? `Photo ${n}. Tap to retake` : `Photo ${n}`) + (bad ? ", needs retake" : ""))
     } else {
       b.setAttribute("aria-label", `Photo ${n}, empty`)
     }
     b.append(num)
-    if (mode === "align" && p?.assess) {
+    if (p && !(mode === "camera" && target === n)) {
       const bd = document.createElement("span")
-      bd.className = "badge " + p.assess.state
-      bd.textContent = BADGE[p.assess.state]
+      if (mode === "align" && p.assess) {
+        bd.className = "badge txt " + p.assess.state
+        bd.textContent = BADGE[p.assess.state]
+      } else {
+        bd.className = "badge " + (bad ? "warn" : "ok")
+        const ic = document.createElement("span")
+        ic.className = "msym"
+        ic.setAttribute("aria-hidden", "true")
+        ic.textContent = bad ? "priority_high" : "check"
+        bd.append(ic)
+      }
       b.append(bd)
     }
     // 촬영 화면: 다음 셔터가 채울 칸(고른 칸, 없으면 첫 빈칸)을 분명히 표시한다(DEC 10 사장님 「어떤 번호를 찍고 있는지 확실하지 않아」)
-    const target = mode === "camera" ? (state.retakeSlot ?? nextFreeSlot()) : null
     if ((mode === "camera" && target === n) || (mode === "align" && state.current === n)) b.classList.add("current")
     if (mode === "camera" && target === n) {
       const tag = document.createElement("span")
@@ -208,13 +271,23 @@ function renderSlots(ol, mode) {
     li.append(b)
     ol.append(li)
   }
+  if (mode === "camera") refreshStep()
 }
 
 // ───────────── 1. 가입 ─────────────
+const FIELD_INPUT = { first_name: "f-name", last_initial: "f-initial", phone: "f-phone" }
 function showFieldError(field, msg) {
-  const el = $("e-" + (field || "form"))
+  const key = field || "form"
+  const el = $("e-" + key)
   el.textContent = msg || ""
   el.hidden = !msg
+  const input = FIELD_INPUT[key] && $(FIELD_INPUT[key])
+  if (input) {
+    if (msg) input.setAttribute("aria-invalid", "true"); else input.removeAttribute("aria-invalid")
+    input.closest(".field")?.classList.toggle("invalid", !!msg)
+  }
+  // Stitch 의 오류 줄: 칸 오류가 하나라도 있으면 맨 위에 한 줄 요약
+  $("e-form-summary").hidden = !["first_name", "last_initial", "phone", "consent"].some((f) => !$("e-" + f).hidden)
 }
 function clearErrors() { for (const f of ["first_name", "last_initial", "phone", "consent", "form"]) showFieldError(f, "") }
 
@@ -248,9 +321,9 @@ async function onSignup(ev) {
   if (bad) return
   const btn = $("btn-signup")
   btn.disabled = true
-  btn.textContent = "Sending…"
+  btn.querySelector("span").textContent = "Sending…"
   const r = await signup.submit({ first_name: n.value, last_initial: li.value, phone: ph.value, consent: true, hp: $("f-hp").value })
-  btn.textContent = "Continue"
+  btn.querySelector("span").textContent = "Continue"
   refreshSignupButton()
   if (r.kind === "ok") {
     signup.markOk()
@@ -289,36 +362,52 @@ function setCamMsg(text, retry) {
   m.hidden = false
 }
 
+function camFlags() {
+  const sup = cam.support()
+  const L = state.locked
+  const st = (supported, r) => (L ? (r === "locked" ? "ok" : r === "unverified" ? "unverified" : "auto") : supported ? "ok" : "auto")
+  return { ae: st(sup.exposureLock, L && L.exposure), wb: st(sup.whiteBalanceLock, L && L.whiteBalance), locked: L }
+}
+// ?debug=1 — 밝기·고정 상태 진단(숫자만, 저장 사진에는 안 들어간다)
+function renderCamDebug() {
+  const el = $("cam-debug")
+  if (!DEBUG) { el.hidden = true; return }
+  const f = camFlags()
+  const r = (v) => (v == null ? "-" : String(Math.round(v)))
+  el.textContent = `ae=${f.ae} wb=${f.wb} locked=${f.locked ? JSON.stringify(f.locked) : "-"} ref=${r(state.refLuma)} v=${r(state.lastV)}`
+  el.hidden = false
+}
+
 function updateCamUi() {
   const full = !nextFreeSlot() && !state.retakeSlot
   const live = cam.isLive()
+  const retake = !!(state.retakeSlot && byslot(state.retakeSlot))
   $("btn-shutter").disabled = !live || full || !!counting || capturing > 0
   $("btn-next").disabled = state.photos.length < 2 || capturing > 0
-  $("btn-timer").setAttribute("aria-pressed", String(state.timer))
-  $("btn-timer").textContent = state.timer ? "Timer 3s" : "Timer off"
-  $("btn-flip").textContent = state.facing === "user" ? "Use back camera" : "Use front camera"
+  const tm = $("btn-timer")
+  tm.setAttribute("aria-pressed", String(state.timer))
+  tm.setAttribute("aria-label", state.timer ? "Timer 3s" : "Timer off")
+  tm.querySelector(".label").textContent = state.timer ? "3s" : "Off"
+  const fl = state.facing === "user" ? "Use back camera" : "Use front camera"
+  $("btn-flip").setAttribute("aria-label", fl)
+  $("btn-flip").querySelector(".label").textContent = fl
   const sup = cam.support()
-  $("btn-torch").hidden = !sup.torch
-  $("btn-torch").textContent = state.torch ? "Light off" : "Light on"
+  const tb = $("btn-torch")
+  tb.hidden = !sup.torch
+  tb.setAttribute("aria-label", state.torch ? "Light off" : "Light on")
+  tb.querySelector(".msym").textContent = state.torch ? "flashlight_off" : "flashlight_on"
+  const sh = $("btn-shutter")
+  sh.setAttribute("aria-label", retake ? "Retake photo" : "Take photo")
+  sh.querySelector(".msym").textContent = retake ? "refresh" : "photo_camera"
   $("camwrap").classList.toggle("mirror", state.facing === "user")
-  let h = "Take all photos with the same camera."
-  if (state.facing === "user") h += " Face the light."
-  if (state.retakeSlot && byslot(state.retakeSlot)) h = `Retaking photo ${state.retakeSlot}. Tap its box again to cancel.`
-  else if (full) h = "All 4 photos taken. Tap a photo above to retake it."
-  else { const t = state.retakeSlot ?? nextFreeSlot(); if (t) h = `Taking photo ${t}. ` + h }
-  if (live) {
-    // 걸리지 않은 것은 자동 그대로다 — 사실대로 알린다. 설정값으로 확인하지 못한 것은 「고정됨」이라 하지 않는다.
-    const L = state.locked
-    const st = (supported, r) => (L ? (r === "locked" ? "ok" : r === "unverified" ? "unverified" : "auto") : supported ? "ok" : "auto")
-    const ae = st(sup.exposureLock, L && L.exposure)
-    const wb = st(sup.whiteBalanceLock, L && L.whiteBalance)
-    if (ae === "auto" && wb === "auto") h += " Auto exposure and white balance are on."
-    else if (ae === "auto") h += " Auto exposure is on."
-    else if (wb === "auto") h += " Auto white balance is on."
-    if (ae === "unverified") h += " Exposure lock couldn't be confirmed."
-    if (wb === "unverified") h += " White balance lock couldn't be confirmed."
-  }
+  $("camwrap").classList.toggle("retaking", retake)
+  let h
+  if (retake) h = `Tap shutter to retake Look ${state.retakeSlot}`
+  else if (full) h = "All 4 taken · Tap a photo to retake"
+  else h = `Center face in guide · Tap shutter to capture Look ${state.retakeSlot ?? nextFreeSlot()}` + (state.facing === "user" ? " · Face the light" : "")
   $("cam-hint").textContent = h
+  $("cam-hintbox").dataset.kind = retake ? "retake" : "normal"
+  renderCamDebug()
 }
 
 async function startCamera() {
@@ -349,14 +438,23 @@ function tickBrightness() {
   if (state.screen !== "camera") return
   const v = cam.brightness(video())
   if (v === null) return
-  $("bright-bar").style.width = Math.round((v / 255) * 100) + "%"
-  $("bright-num").textContent = state.refLuma === null ? String(Math.round(v)) : `${Math.round(v)} (first ${Math.round(state.refLuma)})`
+  state.lastV = v
+  const s = lightState(v, state.refLuma, CONFIG.LIGHT)
+  if (s) {
+    const chip = $("light-chip")
+    chip.className = "light-chip " + s.level
+    chip.querySelector(".t").textContent = s.text
+    chip.querySelector(".msym").textContent = s.level === "good" ? "wb_sunny" : "wb_twilight"
+    chip.hidden = false
+  }
+  if (DEBUG) renderCamDebug()
 }
 
 async function goCamera() {
   show("camera")
   renderSlots($("slots"), "camera")
   updateCamUi()
+  fitFrames()
   await startCamera()
 }
 
@@ -693,43 +791,78 @@ function ensureUrls(ep) {
   }))
 }
 
-function renderChips() {
-  for (const [id, idx] of [["pick-a", 0], ["pick-b", 1]]) {
-    const host = $(id)
-    host.replaceChildren()
-    for (const p of state.photos) {
-      const b = document.createElement("button")
-      b.type = "button"
-      b.setAttribute("role", "radio")
-      b.setAttribute("aria-checked", String(state.pair[idx] === p.slot))
-      b.textContent = String(p.slot)
-      if (unaligned(p)) { b.classList.add("unaligned"); b.setAttribute("aria-label", `Photo ${p.slot}, not lined up`) }
-      b.onclick = () => choosePair(idx, p.slot)
-      host.append(b)
+// 사진 고르기(Stitch 식): 위쪽 Left/Right 탭이 어느 쪽을 바꿀지 정하고, 아래 작은 사진 넷 중 하나를 누르면 그 쪽 사진이 바뀐다.
+function renderPick() {
+  const host = $("pick-a")
+  for (const t of host.querySelectorAll(".thumb")) t.remove()
+  for (let n = 1; n <= CONFIG.MAX_PHOTOS; n++) {
+    const p = byslot(n)
+    const lab = document.createElement("label")
+    lab.className = "thumb"
+    lab.dataset.slot = String(n)
+    const inp = document.createElement("input")
+    inp.type = "radio"
+    inp.name = "pick"
+    inp.value = String(n)
+    if (p) {
+      const img = document.createElement("img")
+      img.alt = ""
+      img.src = p.thumb
+      const nn = document.createElement("span")
+      nn.className = "n"
+      nn.textContent = String(n)
+      lab.append(inp, img, nn)
+    } else {
+      lab.classList.add("empty")
+      lab.setAttribute("aria-disabled", "true")
+      inp.disabled = true
+      inp.setAttribute("aria-label", `Photo ${n}, empty`)
+      lab.append(inp, document.createTextNode(String(n)))
     }
+    host.append(lab)
   }
+  syncPick()
+}
+
+function syncPick() {
+  const side = state.side
+  const sel = state.pair[side]
+  for (const [i, id] of [[0, "tab-left"], [1, "tab-right"]]) {
+    $(id).classList.toggle("active", side === i)
+    $(id).setAttribute("aria-pressed", String(side === i))
+  }
+  $("left-num").textContent = state.pair[0] ? "#" + state.pair[0] : ""
+  $("right-num").textContent = state.pair[1] ? "#" + state.pair[1] : ""
+  const host = $("pick-a")
+  host.querySelector("legend").textContent = side === 0 ? "Photo for Left" : "Photo for Right"
+  for (const lab of host.querySelectorAll(".thumb")) {
+    const n = Number(lab.dataset.slot)
+    const p = byslot(n)
+    if (!p) continue
+    const inp = lab.querySelector("input")
+    const on = sel === n
+    inp.checked = on
+    lab.classList.toggle("on", on)
+    const bad = unaligned(p)
+    lab.classList.toggle("unaligned", bad)
+    inp.setAttribute("aria-label", `Photo ${n} for ${side === 0 ? "Left" : "Right"}${bad ? ", needs retake" : ""}`)
+    if (bad) inp.setAttribute("aria-describedby", "align-note"); else inp.removeAttribute("aria-describedby")
+  }
+  $("btn-save").querySelector(".label").textContent = `Save all ${state.photos.length}`
   // 자동으로 못 맞춘 사진(얼굴을 못 찾음·얼굴 여럿)은 크기·위치가 다른 사진과 다를 수 있다 — 어느 사진인지와 다시 찍는 법을 한 줄로(DEC 11)
   const bad = state.photos.filter(unaligned)
+  const noSimd = state.photos.some((p) => p.det?.status === "unavailable")
   const note = $("align-note")
-  if (state.photos.some((p) => p.det?.status === "unavailable")) note.textContent = TXT.noSimd
-  else if (bad.length) {
-    // 사진 번호별로 이유 하나씩(DEC 11). 같은 이유는 번호를 묶는다.
-    const groups = new Map()
-    for (const p of bad) {
-      const why = WHY[p.assess.reason] || WHY.none
-      groups.set(why, [...(groups.get(why) || []), p.slot])
-    }
-    const parts = [...groups].map(([why, slots]) => `${slots.length > 1 ? "Photos" : "Photo"} ${slots.join(", ")}: ${why}`)
-    note.textContent = `${parts.join(" ")} Tap Back, then tap the photo to retake it facing the camera with a relaxed face.`
-  }
-  note.hidden = !(bad.length || state.photos.some((p) => p.det?.status === "unavailable"))
+  if (noSimd) note.textContent = TXT.noSimd
+  else if (bad.length) note.textContent = `Retake suggested: ${bad.map((p) => `#${p.slot} ${WHY[p.assess.reason] || WHY.none}`).join(", ")}. Tap Back, then the photo.`
+  note.hidden = !(bad.length || noSimd)
   renderDebug()
 }
 // 다시 찍기 이유(손님에게 보이는 말)
 const WHY = {
-  none: "we couldn't find the face.", multiple: "more than one face.",
-  far: "much farther away than the others.", near: "much closer than the others.",
-  turned: "head turned to the side.", tilted: "head tilted.",
+  none: "no face", multiple: "2+ faces",
+  far: "too far", near: "too close",
+  turned: "head turned", tilted: "head tilted",
 }
 
 // 진단 표(?debug=1 — 폰 시험용, 저장 사진에는 들어가지 않는다). 사진·이름은 담지 않고 숫자만.
@@ -751,10 +884,8 @@ const eyeAligned = (p) => !!p.assess && !!p.det && p.det.status === "ok" && p.as
 // 「!」 표시 대상: 못 맞춤(얼굴 없음·여럿) + 다시 찍기 안내(크기 차·표정·고개·확인 못 함)
 const unaligned = (p) => !!p.assess && (p.assess.state === "manual" || p.assess.state === "retake")
 
-async function choosePair(idx, slot) {
-  const other = 1 - idx
-  if (state.pair[other] === slot) state.pair[other] = state.pair[idx]   // 같은 사진 두 번이면 서로 바꾼다
-  state.pair[idx] = slot
+async function applyPair(next) {
+  state.pair = next
   hideFallback()                                    // 조합이 바뀌었으니 이전 조합의 「길게 눌러 저장」 이미지를 거둔다
   setSaveEnabled(false)
   bump(); state.files = null                        // 이전 조합의 저장 파일·진행 중 생성·열린 질문도 버린다(새 조합 파일은 mountSlider 가 만든다)
@@ -764,8 +895,16 @@ async function choosePair(idx, slot) {
     invalidateSaved()
     if (pending) $("save-msg").textContent = "The comparison changed. Save again."
   }
-  renderChips()
+  syncPick()
   await mountSlider()
+}
+
+async function choosePair(idx, slot) {
+  const other = 1 - idx
+  const next = state.pair.slice()
+  if (next[other] === slot) next[other] = next[idx]   // 같은 사진 두 번이면 서로 바꾼다
+  next[idx] = slot
+  await applyPair(next)
 }
 
 async function mountSlider() {
@@ -809,8 +948,10 @@ async function goCompare() {
   if (!state.pair[0] || !byslot(state.pair[0]) || !byslot(state.pair[1]) || state.pair[0] === state.pair[1]) {
     state.pair = [state.photos[0].slot, state.photos[1].slot]
   }
-  renderChips()
+  state.side = 0
+  renderPick()
   await mountSlider()
+  fitFrames()
 }
 
 async function doSave(which) {
@@ -844,11 +985,17 @@ function answerSaved(yes) {
   else $("save-msg").textContent = "OK — nothing is marked as saved yet."
 }
 
+let fbReturn = null
 function hideFallback() {
   $("fallback-imgs").replaceChildren()
   for (const u of state.extraUrls) URL.revokeObjectURL(u)
   state.extraUrls = []
+  const wasOpen = !$("fallback").hidden
   $("fallback").hidden = true
+  $("app").inert = false
+  $("float-top").inert = false
+  if (wasOpen && fbReturn && fbReturn.isConnected && state.screen === "compare") fbReturn.focus()
+  fbReturn = null
 }
 
 function showFallback(files, msg) {
@@ -863,7 +1010,12 @@ function showFallback(files, msg) {
     img.src = u
     host.append(img)
   }
+  const a = document.activeElement
+  fbReturn = a instanceof HTMLElement && $("app").contains(a) && a.tagName === "BUTTON" ? a : $("btn-save")
   $("fallback").hidden = false
+  $("app").inert = true                 // 시트 뒤 화면은 눌리지도 읽히지도 않게
+  $("float-top").inert = true
+  $("fallback-close").focus()
 }
 
 async function onDone() {
@@ -900,8 +1052,8 @@ async function wipeAll() {
   $("slider-host").replaceChildren()
   $("slots").replaceChildren()
   $("slots2").replaceChildren()
-  $("pick-a").replaceChildren()
-  $("pick-b").replaceChildren()
+  for (const t of $("pick-a").querySelectorAll(".thumb")) t.remove()
+  state.side = 0
   $("aligncanvas").width = 0                  // 맞춤 화면에 그려 둔 사진도 지운다(paintAlign 이 다시 그릴 때 크기를 되돌린다)
   hideFallback()
   hideSavedAsk()
@@ -954,6 +1106,12 @@ async function restorePhotos() {
 
 async function init() {
   $("privacy-link").href = CONFIG.PRIVACY_URL
+  if (isDevHost()) {                                              // 시험용: 노치·홈 막대가 있는 폰 흉내(?safe=top,bottom)
+    const sf = (q.get("safe") || "").split(",")
+    if (sf.includes("top")) document.documentElement.style.setProperty("--dev-sat", "47px")
+    if (sf.includes("bottom")) document.documentElement.style.setProperty("--dev-sab", "34px")
+  }
+  setupFit()
   if (DEV) {
     try { await (await import("../dev/fakecam.js")).install(cam.hooks, q) } catch { banner("dev: fake camera not available") }
     window.__pc = state
@@ -997,6 +1155,16 @@ async function init() {
   $("btn-back-align").onclick = onBackFromCompare
   $("saved-yes").onclick = () => answerSaved(true)
   $("saved-no").onclick = () => answerSaved(false)
+  $("tab-left").onclick = () => { state.side = 0; syncPick() }
+  $("tab-right").onclick = () => { state.side = 1; syncPick() }
+  $("btn-swap").onclick = () => applyPair([state.pair[1], state.pair[0]])
+  $("pick-a").addEventListener("change", (e) => { const r = e.target; if (r instanceof HTMLInputElement && r.name === "pick") choosePair(state.side, Number(r.value)) })
+  $("fallback-close").onclick = () => hideFallback()
+  document.addEventListener("keydown", (e) => {
+    if ($("fallback").hidden) return
+    if (e.key === "Escape") { e.preventDefault(); hideFallback() }
+    else if (e.key === "Tab") { e.preventDefault(); $("fallback-close").focus() }   // 시트 안에서 눌릴 것은 닫기 단추 하나뿐
+  })
   $("btn-save").onclick = () => doSave("all")
   $("btn-save-pair").onclick = () => doSave("pair")
   $("btn-done").onclick = onDone

@@ -10,7 +10,7 @@
     two-up 을 다시 받아(버전이 바뀌면) 이 해시도 다시 구한다 — vendor/two-up/README.md
   - 사진은 blob: 주소로만 다룬다(img-src blob:). 서버·URL·Cache API 로 가지 않는다.
 -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'sha256-sElVftGD15pRcjEoDCb+AJvvvFskLFXaeYvk/FjuhA0=' 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' https://lew-cc-server-1.tail80d772.ts.net; worker-src 'self' blob:; font-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'sha256-sElVftGD15pRcjEoDCb+AJvvvFskLFXaeYvk/FjuhA0=' 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' https://lew-cc-server-1.tail80d772.ts.net; worker-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
 <meta name="color-scheme" content="light">
@@ -19,94 +19,120 @@
 <link rel="stylesheet" href="vendor/img-comparison-slider/styles.css">
 </head>
 <body>
-<div id="app">
+<div id="app" data-screen="signup">
 
-  <header class="top">
-    <span class="brand">CC Beauty Supply</span>
+  <header id="top" class="top">
+    <span id="brand" class="brand">CC Beauty Supply</span>
+    <div id="light-chip" class="light-chip good" role="status" aria-live="polite" hidden>
+      <span class="msym" aria-hidden="true">wb_sunny</span><span class="t"></span>
+    </div>
     <span id="stepname" class="stepname"></span>
   </header>
 
-  <div id="banner" class="banner" role="status" aria-live="polite" hidden></div>
-  <button id="retry-clear" class="ghost retry-clear" type="button" hidden>Try deleting again</button>
-
   <!-- 1. 가입 -->
   <main id="s-signup" class="screen" hidden>
-    <h1>Try wigs side by side — free for CC Beauty members</h1>
-    <form id="signup-form" novalidate autocomplete="off">
-      <div class="name-row">
-        <div>
-          <label for="f-name">First name</label>
-          <input id="f-name" name="first_name" type="text" inputmode="text" autocomplete="off" autocapitalize="words" maxlength="40" required aria-describedby="e-first_name">
-          <p class="err" id="e-first_name" hidden></p>
+    <div class="su-body">
+      <section class="hero">
+        <div class="hero-photos">
+          <img src="img/wig-look-1.jpg" alt="Wig look 1">
+          <img src="img/wig-look-2.jpg" alt="Wig look 2">
         </div>
-        <div>
-          <label for="f-initial">Last name initial</label>
-          <input id="f-initial" name="last_initial" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" maxlength="1" required aria-describedby="e-last_initial">
-          <!-- 잘못된 칸 바로 밑에 안내(DEC 11 사장님 — 성 이니셜만 틀렸는데 이름 밑에 떠서 헷갈림) -->
-          <p class="err" id="e-last_initial" hidden></p>
+        <div class="hero-text">
+          <h1>Try wigs side by side</h1>
+          <p class="free">Free for CC Beauty members</p>
         </div>
-      </div>
+      </section>
 
-      <label for="f-phone">Mobile number</label>
-      <input id="f-phone" name="phone" type="tel" inputmode="numeric" autocomplete="off" placeholder="555-555-5555" maxlength="20" required>
-      <p class="err" id="e-phone" hidden></p>
+      <form id="signup-form" novalidate autocomplete="off">
+        <div id="e-form-summary" class="form-summary" role="alert" hidden>
+          <span class="msym" aria-hidden="true">error</span>
+          <span class="t">Please check the highlighted field below.</span>
+        </div>
+        <div class="name-row">
+          <div class="c2">
+            <label class="field"><span class="lab">First name</span>
+              <input id="f-name" name="first_name" type="text" inputmode="text" autocomplete="off" autocapitalize="words" maxlength="40" required aria-describedby="e-first_name" placeholder="Maria">
+            </label>
+            <p class="err" id="e-first_name" hidden></p>
+          </div>
+          <div class="c1">
+            <label class="field"><span class="lab">Last initial</span>
+              <input id="f-initial" class="initial" name="last_initial" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" maxlength="1" required aria-describedby="e-last_initial" placeholder="K">
+            </label>
+            <!-- 잘못된 칸 바로 밑에 안내(DEC 11 사장님 — 성 이니셜만 틀렸는데 이름 밑에 떠서 헷갈림) -->
+            <p class="err" id="e-last_initial" hidden></p>
+          </div>
+        </div>
 
-      <!-- 봇용 숨은 칸. 사람 눈·키보드·자동완성에 안 걸리게 한다. 값이 있으면 서버가 조용히 버린다. -->
-      <div class="hp" aria-hidden="true">
-        <label for="f-hp">Leave this empty</label>
-        <input id="f-hp" name="hp" type="text" tabindex="-1" autocomplete="off" value="">
-      </div>
+        <div>
+          <label class="field"><span class="lab">Mobile number</span>
+            <span class="with-icon"><span class="msym" aria-hidden="true">smartphone</span>
+              <input id="f-phone" class="phone" name="phone" type="tel" inputmode="numeric" autocomplete="off" placeholder="555-555-5555" maxlength="20" required aria-describedby="e-phone">
+            </span>
+          </label>
+          <p class="err" id="e-phone" hidden></p>
+        </div>
 
-      <label class="check">
-        <input id="f-consent" name="consent" type="checkbox">
-        <span>Request my CC Beauty member account with this name and number (for your points). We won't send promotions.</span>
-      </label>
-      <p class="err" id="e-consent" hidden></p>
+        <!-- 봇용 숨은 칸. 사람 눈·키보드·자동완성에 안 걸리게 한다. 값이 있으면 서버가 조용히 버린다. -->
+        <div class="hp" aria-hidden="true">
+          <label for="f-hp">Leave this empty</label>
+          <input id="f-hp" name="hp" type="text" tabindex="-1" autocomplete="off" value="">
+        </div>
 
+        <label class="check">
+          <input id="f-consent" name="consent" type="checkbox">
+          <span>Request my CC Beauty member account with this name and number (for your points). We won't send promotions.</span>
+        </label>
+        <p class="err" id="e-consent" hidden></p>
+        <p class="err" id="e-form" hidden></p>
+
+        <button id="btn-signup" class="primary" type="submit" disabled><span>Continue</span></button>
+      </form>
+    </div>
+
+    <footer class="foot">
       <p class="small">If you're under 13, please ask a parent or guardian to sign up.</p>
       <p class="small">Photos stay on this phone. <a id="privacy-link" href="#" target="_blank" rel="noopener noreferrer">Privacy Policy</a></p>
-
-      <p class="err" id="e-form" hidden></p>
-      <button id="btn-signup" class="primary" type="submit" disabled>Continue</button>
-    </form>
+    </footer>
   </main>
 
   <!-- 2. 촬영 -->
   <main id="s-camera" class="screen" hidden>
     <ol id="slots" class="slots" aria-label="Photos"></ol>
 
-    <div id="camwrap" class="camwrap">
-      <video id="video" playsinline muted></video>
-      <svg class="guide" viewBox="0 0 300 400" aria-hidden="true" preserveAspectRatio="xMidYMid slice">
-        <!-- 얼굴선만(DEC 10 사장님 「어깨선을 차라리 빼」). 이마선에서 평평하게 깎고 턱까지 — 머리 윗부분은 가발이 덮으니 맞추지 않는다.
-             화면 가운데보다 조금 아래(이마선 28%·턱 69%) — 폰을 얼굴 정면이나 조금 아래에서 들어도 맞고, 머리 위에 공간이 남아 맞춘 뒤 위가 비지 않는다. -->
-        <path d="M100 112 L200 112 Q218 112 219 132 L221 180 C221 230 192 274 150 278 C108 274 79 230 79 180 L81 132 Q82 112 100 112 Z" />
-        <!-- 얼굴 가운데 세로선 — 코를 맞춰 얼굴이 좌우로 돌아가지 않게(DEC 11 사장님) -->
-        <line class="midline" x1="150" y1="126" x2="150" y2="264" />
-      </svg>
-      <div id="countdown" class="countdown" hidden></div>
-      <div id="cam-msg" class="cam-msg" hidden></div>
+    <div class="stage">
+      <div id="camwrap" class="camwrap">
+        <video id="video" playsinline muted></video>
+        <svg class="guide" viewBox="0 0 300 400" aria-hidden="true" preserveAspectRatio="xMidYMid slice">
+          <!-- 얼굴선만(DEC 10 사장님 「어깨선을 차라리 빼」). 이마선에서 평평하게 깎고 턱까지 — 머리 윗부분은 가발이 덮으니 맞추지 않는다.
+               이마선 28%·턱 69% — 폰을 얼굴 정면이나 조금 아래에서 들어도 맞고, 머리 위에 공간이 남아 맞춘 뒤 위가 비지 않는다. -->
+          <path d="M100 112 L200 112 Q218 112 219 132 L221 180 C221 230 192 274 150 278 C108 274 79 230 79 180 L81 132 Q82 112 100 112 Z" />
+          <!-- 얼굴 가운데 세로선 — 코를 맞춰 얼굴이 좌우로 돌아가지 않게(DEC 11 사장님) -->
+          <line class="midline" x1="150" y1="126" x2="150" y2="264" />
+        </svg>
+        <div id="countdown" class="countdown" hidden></div>
+        <div id="cam-msg" class="cam-msg" hidden></div>
+        <button id="btn-torch" class="torch" type="button" hidden aria-label="Light on"><span class="msym" aria-hidden="true">flashlight_on</span></button>
+      </div>
     </div>
 
-    <div class="meter" aria-live="off">
-      <span id="bright-label">Brightness</span>
-      <div class="bar"><div id="bright-bar" class="fill"></div></div>
-      <span id="bright-num" class="num"></span>
-    </div>
-    <p id="cam-hint" class="small hint"></p>
-
-    <div class="controls">
-      <button id="btn-flip" class="ghost" type="button">Switch camera</button>
-      <button id="btn-shutter" class="shutter" type="button" aria-label="Take photo"></button>
-      <button id="btn-timer" class="ghost" type="button" aria-pressed="true">Timer 3s</button>
-    </div>
-    <div class="controls second">
-      <button id="btn-torch" class="ghost" type="button" hidden>Light</button>
-      <button id="btn-next" class="primary" type="button" disabled>Next: compare</button>
-    </div>
+    <section id="cam-dock" class="dock">
+      <div id="cam-hintbox" class="hintbox" data-kind="normal">
+        <span class="msym" aria-hidden="true">face_retouching_natural</span>
+        <p id="cam-hint" class="hint"></p>
+      </div>
+      <div class="controls">
+        <button id="btn-flip" class="round-sec" type="button" aria-label="Switch camera"><span class="msym" aria-hidden="true">flip_camera_ios</span><span class="label sr">Switch camera</span></button>
+        <button id="btn-timer" class="chip" type="button" aria-pressed="true" aria-label="Timer 3s"><span class="msym" aria-hidden="true">timer</span><span class="label">3s</span></button>
+        <button id="btn-shutter" class="shutter" type="button" aria-label="Take photo"><span class="msym" aria-hidden="true">photo_camera</span></button>
+        <button id="btn-next" class="primary next" type="button" disabled><span class="label">Compare</span><span class="msym" aria-hidden="true">arrow_forward</span></button>
+      </div>
+    </section>
+    <pre id="cam-debug" class="debug" hidden></pre>
+    <div class="dock-fade" aria-hidden="true"></div>
   </main>
 
-  <!-- 3. 맞추기 -->
+  <!-- 3. 맞추기(개발 전용 화면) -->
   <main id="s-align" class="screen" hidden>
     <ol id="slots2" class="slots" aria-label="Photos"></ol>
     <div id="alignwrap" class="alignwrap">
@@ -128,13 +154,36 @@
 
   <!-- 4. 비교·저장 -->
   <main id="s-compare" class="screen" hidden>
-    <div class="pick">
-      <div class="pickrow"><span>Left</span><div id="pick-a" class="chips" role="radiogroup" aria-label="Left photo"></div></div>
-      <div class="pickrow"><span>Right</span><div id="pick-b" class="chips" role="radiogroup" aria-label="Right photo"></div></div>
+    <div id="cmp-top" class="cmp-top">
+      <button id="btn-back-align" class="pill" type="button"><span class="msym" aria-hidden="true">chevron_left</span><span class="label">Back</span></button>
+      <div class="title-pill"><span class="brand">CC Beauty</span><span id="cmp-title" class="cmp-title">Compare</span></div>
+      <button id="btn-done" class="pill" type="button"><span class="label">Done</span></button>
     </div>
-    <p id="align-note" class="align-note" role="status" hidden></p>
-    <div class="slider-wrap">
-      <div id="slider-host" class="slider-host"></div>
+
+    <div class="stage">
+      <div id="slider-wrap" class="slider-wrap">
+        <div id="slider-host" class="slider-host"></div>
+        <!-- Stitch 의 별(세로 위치만 3:4 틀에 맞게 옮김 — 허락된 차이) -->
+        <svg id="stars" class="stars" viewBox="0 0 390 520" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+          <g fill="#FEF9F1">
+            <g transform="translate(0 -58.47)"><path class="star s1" d="M52 130 Q54 140 64 142 Q54 144 52 154 Q50 144 40 142 Q50 140 52 130 Z"/></g>
+            <g transform="translate(0 -68.97)"><path class="star s2" d="M332 158 Q333.5 166 341.5 167.5 Q333.5 169 332 177 Q330.5 169 322.5 167.5 Q330.5 166 332 158 Z"/></g>
+            <g transform="translate(0 -87.29)"><path class="star s3" d="M104 205 Q105 211 111 212 Q105 213 104 219 Q103 213 97 212 Q103 211 104 205 Z"/></g>
+            <g transform="translate(0 -47.35)"><path class="star s4" d="M292 108 Q293 114 299 115 Q293 116 292 122 Q291 116 285 115 Q291 114 292 108 Z"/></g>
+            <g transform="translate(0 -117.56)"><path class="star s5" d="M36 276 Q37.5 284 45.5 285.5 Q37.5 287 36 295 Q34.5 287 26.5 285.5 Q34.5 284 36 276 Z"/></g>
+            <g transform="translate(0 -123.94)"><path class="star s6" d="M354 294 Q355 300 361 301 Q355 302 354 308 Q353 302 347 301 Q353 300 354 294 Z"/></g>
+            <g transform="translate(0 -72.47)"><circle class="star s7" cx="78" cy="176" r="1.8"/></g>
+            <g transform="translate(0 -91.41)"><circle class="star s8" cx="312" cy="222" r="1.6"/></g>
+            <g transform="translate(0 -48.59)"><circle class="star s9" cx="148" cy="118" r="1.5"/></g>
+            <g transform="translate(0 -60.12)"><circle class="star s10" cx="256" cy="146" r="1.7"/></g>
+            <g transform="translate(0 -168.82)"><circle class="star s11" cx="44" cy="410" r="1.5"/></g>
+            <g transform="translate(0 -180.35)"><circle class="star s12" cx="348" cy="438" r="1.7"/></g>
+          </g>
+        </svg>
+      </div>
+    </div>
+
+    <section id="cmp-dock" class="dock">
       <div id="saved-ask" class="saved-ask" role="group" aria-label="Save confirmation" hidden>
         <p>Did you save the photos to your phone?</p>
         <div class="controls second">
@@ -142,32 +191,35 @@
           <button id="saved-no" class="ghost" type="button">Not yet</button>
         </div>
       </div>
-    </div>
+      <p id="align-note" class="align-note" role="status" hidden></p>
 
-    <fieldset id="lab" class="lab" hidden>
-      <legend>Slider (lab)</legend>
-      <label><input type="radio" name="slider" value="img-comparison-slider" checked> img-comparison-slider</label>
-      <label><input type="radio" name="slider" value="two-up"> two-up</label>
-    </fieldset>
+      <div class="side-row">
+        <div class="tabs">
+          <button id="tab-left" class="tab active" type="button" aria-pressed="true"><span>Left</span><span id="left-num" class="num">#1</span></button>
+          <button id="tab-right" class="tab" type="button" aria-pressed="false"><span>Right</span><span id="right-num" class="num">#2</span></button>
+        </div>
+        <button id="btn-swap" class="round-sec small-round" type="button" aria-label="Swap left and right photos"><span class="msym" aria-hidden="true">swap_vert</span></button>
+      </div>
 
-    <div class="controls second">
-      <button id="btn-save" class="primary" type="button" disabled>Save photos</button>
-      <button id="btn-save-pair" class="primary" type="button" disabled>Save this comparison</button>
-    </div>
-    <p id="save-msg" class="save-msg" role="status"></p>
-    <p class="small">Photos never leave this phone through us. Where you save or share them (like cloud photo backup) is your choice.</p>
+      <fieldset id="pick-a" class="chips">
+        <legend class="sr">Photo for Left</legend>
+      </fieldset>
 
-    <pre id="debug" class="debug" hidden></pre>
+      <fieldset id="lab" class="lab" hidden>
+        <legend>Slider (lab)</legend>
+        <label><input type="radio" name="slider" value="img-comparison-slider" checked> img-comparison-slider</label>
+        <label><input type="radio" name="slider" value="two-up"> two-up</label>
+      </fieldset>
 
-    <div id="fallback" class="fallback" hidden>
-      <p>Your phone can't open the save sheet from here. Press and hold a photo to save it.</p>
-      <div id="fallback-imgs" class="fallback-imgs"></div>
-    </div>
-
-    <div class="controls second">
-      <button id="btn-back-align" class="ghost" type="button">Back</button>
-      <button id="btn-done" class="danger" type="button">Done</button>
-    </div>
+      <div class="controls second saves">
+        <button id="btn-save" class="soft" type="button" disabled><span class="label">Save all 4</span></button>
+        <button id="btn-save-pair" class="primary" type="button" disabled><span class="label">Save comparison</span></button>
+      </div>
+      <p id="save-msg" class="save-msg" role="status"></p>
+      <p class="small privacy">Photos never leave this phone through us.</p>
+      <pre id="debug" class="debug" hidden></pre>
+    </section>
+    <div class="dock-fade" aria-hidden="true"></div>
   </main>
 
   <!-- 5. 끝 -->
@@ -177,18 +229,32 @@
     <button id="btn-restart" class="primary" type="button">Start over</button>
   </main>
 
-  <!-- 확인 창 -->
-  <div id="modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-text" hidden>
-    <div class="box">
-      <p id="modal-text"></p>
-      <div class="controls second">
-        <button id="modal-no" class="ghost" type="button">Go back</button>
-        <button id="modal-yes" class="danger" type="button">Delete photos</button>
-      </div>
+</div>
+
+<!-- 알림·다시 지우기: 흐름 밖에 떠 있다(화면 높이에 안 든다) -->
+<div id="float-top" class="float-top">
+  <div id="banner" class="banner" role="status" aria-live="polite" hidden></div>
+  <button id="retry-clear" class="retry-clear" type="button" hidden>Try deleting again</button>
+</div>
+
+<!-- 공유 시트가 안 뜨는 폰: 길게 눌러 저장 -->
+<div id="fallback" class="fallback" role="dialog" aria-modal="true" aria-labelledby="fallback-title" hidden>
+  <p id="fallback-title" class="fb-title">Your phone can't open the save sheet from here. Press and hold a photo to save it.</p>
+  <div id="fallback-imgs" class="fallback-imgs"></div>
+  <button id="fallback-close" class="primary" type="button">Close</button>
+</div>
+
+<!-- 확인 창 -->
+<div id="modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-text" hidden>
+  <div class="box">
+    <p id="modal-text"></p>
+    <div class="controls second">
+      <button id="modal-no" class="soft" type="button">Go back</button>
+      <button id="modal-yes" class="danger" type="button">Delete photos</button>
     </div>
   </div>
-
 </div>
+
 <script type="module" src="js/app.js"></script>
 </body>
 </html>
