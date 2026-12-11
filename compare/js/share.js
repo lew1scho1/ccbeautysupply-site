@@ -2,7 +2,7 @@
 // 버튼을 누른 뒤에 JPEG 를 만들면 일부 브라우저가 「사용자 동작이 아님」으로 거부한다.
 // 공유 시트가 떴다고 저장이 끝났다고 말하지 않는다. 취소와 오류를 구분하고, 끝난 뒤는 「Check your Photos app」만 안내한다.
 import { CONFIG } from "./config.js"
-import { pairFileName, shareOutcome } from "./pure.js"
+import { pairFileName, splitFileName, shareOutcome } from "./pure.js"
 
 const toBlob = (canvas) => new Promise((res) => canvas.toBlob(res, "image/jpeg", CONFIG.JPEG_QUALITY))
 
@@ -35,6 +35,31 @@ export async function pairImage(canvasA, canvasB, numA, numB) {
     g.fillText(String(n), x, r * 1.6 + 1)
   }
   return new File([await toBlob(c)], pairFileName(numA, numB), { type: "image/jpeg" })
+}
+
+// 반반 사진: 왼쪽 반은 A, 오른쪽 반은 B, 가운데 흰 줄 — 화면의 비교 슬라이더를 가운데에 둔 모습(DEC 11 사장님 「반반씩 딱 가운데로」).
+export async function splitImage(canvasA, canvasB, numA, numB) {
+  const w = canvasA.width, h = canvasA.height, half = Math.round(w / 2)
+  const c = document.createElement("canvas")
+  c.width = w
+  c.height = h
+  const g = c.getContext("2d")
+  g.drawImage(canvasA, 0, 0, half, h, 0, 0, half, h)
+  g.drawImage(canvasB, half, 0, w - half, h, half, 0, w - half, h)
+  const lw = Math.max(2, Math.round(w * 0.004))
+  g.fillStyle = "#fff"
+  g.fillRect(half - lw / 2, 0, lw, h)
+  const r = Math.round(w * 0.045)
+  g.font = `bold ${Math.round(r * 1.2)}px sans-serif`
+  g.textAlign = "center"
+  g.textBaseline = "middle"
+  for (const [x, n] of [[r * 1.6, numA], [w - r * 1.6, numB]]) {
+    g.fillStyle = "rgba(0,0,0,.65)"
+    g.beginPath(); g.arc(x, r * 1.6, r, 0, Math.PI * 2); g.fill()
+    g.fillStyle = "#fff"
+    g.fillText(String(n), x, r * 1.6 + 1)
+  }
+  return new File([await toBlob(c)], splitFileName(numA, numB), { type: "image/jpeg" })
 }
 
 export function shareSupported(files) {

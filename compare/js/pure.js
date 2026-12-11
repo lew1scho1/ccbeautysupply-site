@@ -125,24 +125,31 @@ export function mulMatrix(A, B) {            // A∘B — B 를 먼저 적용하
 export const applyMatrix = (m, x, y) => ({ x: m[0] * x + m[2] * y + m[4], y: m[1] * x + m[3] * y + m[5] })
 
 // 기준 사진의 얼굴 크기에서 목표(틀 안 눈 사이 거리 비율·눈 중심 위치)를 만든다.
+// 크기 기준은 얼굴 윤곽(face.oval, 478점 모델일 때)이다 — 눈 사이만 맞추면 눈은 맞아도 얼굴 윤곽이 달라 보였다(DEC 11 사장님 폰 화면).
+// 윤곽이 없는 사진(예비 감지기)은 예전처럼 눈 사이 거리로 맞춘다. 눈 사이 비율의 한계(MIN/MAX_FRAC)로 자른 만큼 윤곽 목표도 같이 줄인다.
 export function targetFromRef(face, srcW, srcH, cfg) {
   const e = eyeInfo(face)
-  const raw = e.dist / cropWidth(srcW, srcH)         // 기준 사진에서 눈 사이 거리가 3:4 틀 너비의 몇 배인가
-  return { raw, frac: clamp(raw, cfg.MIN_FRAC, cfg.MAX_FRAC), cx: 0.5, cy: cfg.TARGET_CY }
+  const cw = cropWidth(srcW, srcH)
+  const raw = e.dist / cw                            // 기준 사진에서 눈 사이 거리가 3:4 틀 너비의 몇 배인가
+  const frac = clamp(raw, cfg.MIN_FRAC, cfg.MAX_FRAC)
+  const t = { raw, frac, cx: 0.5, cy: cfg.TARGET_CY }
+  if (face.oval > 0) { t.ovalRaw = face.oval / cw; t.ovalFrac = t.ovalRaw * (frac / raw) }
+  return t
 }
 
 // 이 사진의 눈 두 점을 목표 자리에 놓는 변환(크기·이동·약한 회전)
 export function alignMatrix(face, srcW, srcH, target, frame, cfg) {
   const e = eyeInfo(face)
-  const s = (target.frac * frame.w) / e.dist
+  const byOval = face.oval > 0 && target.ovalFrac > 0
+  const s = byOval ? (target.ovalFrac * frame.w) / face.oval : (target.frac * frame.w) / e.dist
   const maxRot = (cfg.MAX_ROT_DEG * Math.PI) / 180
   const theta = clamp(-e.angle, -maxRot, maxRot)
   const cos = Math.cos(theta), sin = Math.sin(theta)
   const a = s * cos, b = s * sin, c = -s * sin, d = s * cos
   const tx = target.cx * frame.w, ty = target.cy * frame.h
   const m = [a, b, c, d, tx - (a * e.cx + c * e.cy), ty - (b * e.cx + d * e.cy)]
-  const ratio = e.dist / cropWidth(srcW, srcH) / target.raw   // 기준 사진 대비 얼굴 크기 배율
-  return { m, ratio, scale: s, theta }
+  const ratio = byOval ? face.oval / cropWidth(srcW, srcH) / target.ovalRaw : e.dist / cropWidth(srcW, srcH) / target.raw   // 기준 사진 대비 얼굴 크기 배율
+  return { m, ratio, scale: s, theta, by: byOval ? "oval" : "eyes" }
 }
 
 // 얼굴을 못 찾았을 때: 3:4 로 가운데를 꽉 채워 자른다
@@ -185,11 +192,15 @@ export function detFromLandmarks(lms, w, h, blend, mat) {
   // 찡그림: 눈 찡그림·눈썹 내림 중 가장 큰 값(jawOpen 만으로는 못 잡는다 — Codex 계획 검토)
   const ex = ["eyeSquintLeft", "eyeSquintRight", "browDownLeft", "browDownRight"].map(bs).filter((v) => v != null)
   const pose = mat ? poseFromMatrix(mat) : null
+  // 얼굴 윤곽 크기 = √(얼굴 너비 × 이마~턱 높이). 234·454 = 양쪽 볼 바깥(귀 앞), 10 = 이마 위, 152 = 턱 끝.
+  // 고개를 돌리면 너비가, 숙이면 높이가 줄어서 둘을 곱해 한쪽 흔들림을 반으로 줄인다(DEC 11 크기 맞춤 개선).
+  const dist = (a, b) => Math.hypot(P(a).x - P(b).x, P(a).y - P(b).y)
+  const oval = Math.sqrt(dist(234, 454) * dist(10, 152))
   return {
     box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 },
     eyes: [e1, e2],
     score: 1,
-    meta: { src: "lm", jawOpen: bs("jawOpen"), squint: ex.length ? Math.max(...ex) : null, yaw: pose ? pose.yaw : null, pitch: pose ? pose.pitch : null },
+    meta: { src: "lm", oval, jawOpen: bs("jawOpen"), squint: ex.length ? Math.max(...ex) : null, yaw: pose ? pose.yaw : null, pitch: pose ? pose.pitch : null },
   }
 }
 
@@ -306,6 +317,7 @@ export function gammaToMatch(mean, target) {
 }
 
 export const pairFileName = (a, b) => `ccbeauty-compare-${a}-vs-${b}.jpg`
+export const splitFileName = (a, b) => `ccbeauty-compare-${a}-vs-${b}-half.jpg`
 
 // 로컬 개발 호스트인가(localhost·127.0.0.1·[::1]·*.localhost). config.isDevHost 와 같은 규칙을 값으로 받아 시험할 수 있게 뺐다.
 export function isLocalHostname(h) {

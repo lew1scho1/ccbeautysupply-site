@@ -789,7 +789,7 @@ async function prepareFiles(ep) {
   const key = state.photos.map((p) => p.slot).join() + "|" + state.pair.join()
   try {
     const all = await Promise.all(state.photos.map((p) => share.canvasToFile(p.canvas, `ccbeauty-photo-${p.slot}.jpg`)))
-    const pair = await share.pairImage(a.canvas, b.canvas, a.slot, b.slot)
+    const pair = [await share.pairImage(a.canvas, b.canvas, a.slot, b.slot), await share.splitImage(a.canvas, b.canvas, a.slot, b.slot)]   // 나란히 + 반반(DEC 11)
     // 인코딩이 끝난 뒤에도 그 사이 사진이 지워졌거나 화면을 떠났거나 사진이 바뀌었으면 결과를 보관하지 않는다(File 은 그대로 버려져 가비지 수거된다)
     if (!fresh(ep) || !state.photos.includes(a) || !state.photos.includes(b)) return
     state.files = { key, all, pair }
@@ -815,7 +815,7 @@ async function goCompare() {
 
 async function doSave(which) {
   if (!state.files) return
-  const files = which === "pair" ? [state.files.pair] : state.files.all
+  const files = which === "pair" ? state.files.pair : state.files.all
   const ep = epoch
   const out = await share.save(files)
   const msg = $("save-msg")
