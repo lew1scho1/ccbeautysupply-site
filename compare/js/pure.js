@@ -134,11 +134,50 @@ export function targetFromRef(face, srcW, srcH, cfg) {
   const frac = clamp(raw, cfg.MIN_FRAC, cfg.MAX_FRAC)
   const t = { raw, frac, cx: 0.5, cy: cfg.TARGET_CY }
   if (face.oval > 0) { t.ovalRaw = face.oval / cw; t.ovalFrac = t.ovalRaw * (frac / raw) }
+  if (face.pts && face.pts.length >= FIT_MIN_PTS) { t.refFace = face; t.srcW = srcW; t.srcH = srcH }   // 점 맞춤용(DEC 11)
   return t
+}
+
+// ── 점 여러 개로 맞추기(DEC 11 사장님 「450개 점 맞추는 걸로 정하지 않았니」) ──
+// 478점 모델의 얼굴 윤곽 36점 + 눈꼬리 4점 + 콧대 2점. 이 점들이 기준 사진의 같은 점들과 가장 잘 겹치는 크기·회전·이동을 최소제곱으로 구한다.
+// 표정에 크게 흔들리는 입·눈썹 안쪽 점은 뺐다. 턱선(윤곽 아래쪽)이 들어 있어 턱이 같이 맞는다.
+export const FIT_IDX = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109,
+  33, 133, 263, 362, 168, 6]
+const FIT_MIN_PTS = 20
+
+// src 점들을 dst 점들에 겹치는 닮음 변환(크기·회전·이동) [a,b,c,d,e,f] — applyMatrix 와 같은 꼴
+export function fitSimilarity(src, dst) {
+  const n = Math.min(src.length, dst.length)
+  let sx = 0, sy = 0, dx = 0, dy = 0
+  for (let i = 0; i < n; i++) { sx += src[i].x; sy += src[i].y; dx += dst[i].x; dy += dst[i].y }
+  sx /= n; sy /= n; dx /= n; dy /= n
+  let num1 = 0, num2 = 0, den = 0
+  for (let i = 0; i < n; i++) {
+    const x = src[i].x - sx, y = src[i].y - sy, u = dst[i].x - dx, v = dst[i].y - dy
+    num1 += x * u + y * v
+    num2 += x * v - y * u
+    den += x * x + y * y
+  }
+  const A = num1 / den, B = num2 / den
+  return [A, B, -B, A, dx - (A * sx - B * sy), dy - (B * sx + A * sy)]
 }
 
 // 이 사진의 눈 두 점을 목표 자리에 놓는 변환(크기·이동·약한 회전)
 export function alignMatrix(face, srcW, srcH, target, frame, cfg) {
+  const rf = target.refFace
+  if (rf && face.pts && face.pts.length === rf.pts.length) {
+    const refM = alignByEyes(rf, target.srcW, target.srcH, target, frame, cfg).m   // 기준 사진이 틀에 놓이는 자리(지금과 같음)
+    const T = fitSimilarity(face.pts, rf.pts)                                      // 이 사진 → 기준 사진
+    const m = mulMatrix(refM, T)
+    const sT = Math.hypot(T[0], T[1])
+    const ratio = (1 / sT) * (cropWidth(target.srcW, target.srcH) / cropWidth(srcW, srcH))   // 기준 사진 대비 얼굴 크기 배율
+    return { m, ratio, scale: Math.hypot(m[0], m[1]), theta: Math.atan2(m[1], m[0]), by: "points" }
+  }
+  return alignByEyes(face, srcW, srcH, target, frame, cfg)
+}
+
+// 눈(과 윤곽 크기)으로 맞추기 — 기준 사진 자신, 점이 없는 사진(예비 감지기)
+function alignByEyes(face, srcW, srcH, target, frame, cfg) {
   const e = eyeInfo(face)
   const byOval = face.oval > 0 && target.ovalFrac > 0
   const s = byOval ? (target.ovalFrac * frame.w) / face.oval : (target.frac * frame.w) / e.dist
@@ -200,7 +239,7 @@ export function detFromLandmarks(lms, w, h, blend, mat) {
     box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 },
     eyes: [e1, e2],
     score: 1,
-    meta: { src: "lm", oval, jawOpen: bs("jawOpen"), squint: ex.length ? Math.max(...ex) : null, yaw: pose ? pose.yaw : null, pitch: pose ? pose.pitch : null },
+    meta: { src: "lm", oval, pts: FIT_IDX.map(P), jawOpen: bs("jawOpen"), squint: ex.length ? Math.max(...ex) : null, yaw: pose ? pose.yaw : null, pitch: pose ? pose.pitch : null },
   }
 }
 
@@ -248,11 +287,11 @@ export function assessPhoto(det, srcW, srcH, ref, frame, cfg) {
   if (det.status === "multiple") return { state: "retake", reason: "multiple", base: coverMatrix(srcW, srcH, frame), ratio: null }
   if (det.status !== "ok" || !ref) return { state: "manual", reason: det.status === "ok" ? "noref" : det.status, base: coverMatrix(srcW, srcH, frame), ratio: null }
   const r = alignMatrix(det.face, srcW, srcH, ref, frame, cfg)
-  if (r.ratio < cfg.RATIO_MIN || r.ratio > cfg.RATIO_MAX) return { state: "retake", reason: r.ratio < cfg.RATIO_MIN ? "far" : "near", base: r.m, ratio: r.ratio }
+  if (r.ratio < cfg.RATIO_MIN || r.ratio > cfg.RATIO_MAX) return { state: "retake", reason: r.ratio < cfg.RATIO_MIN ? "far" : "near", base: r.m, ratio: r.ratio, by: r.by }
   const qr = qualityReason(det.face, cfg)
-  if (qr) return { state: "retake", reason: qr, base: r.m, ratio: r.ratio }   // 눈 맞춤 행렬은 그대로 쓴다 — 안내만 「다시 찍기」
-  if (!headroomOk(det.face, r.m, frame, cfg)) return { state: "warn", reason: "headroom", base: r.m, ratio: r.ratio }
-  return { state: "ok", reason: "", base: r.m, ratio: r.ratio }
+  if (qr) return { state: "retake", reason: qr, base: r.m, ratio: r.ratio, by: r.by }   // 눈 맞춤 행렬은 그대로 쓴다 — 안내만 「다시 찍기」
+  if (!headroomOk(det.face, r.m, frame, cfg)) return { state: "warn", reason: "headroom", base: r.m, ratio: r.ratio, by: r.by }
+  return { state: "ok", reason: "", base: r.m, ratio: r.ratio, by: r.by }
 }
 
 // ── 맞춘 뒤 빈 가장자리 줄이기(DEC 10 사장님 「위쪽에 검은색 여백이 안 이쁘게」) ──

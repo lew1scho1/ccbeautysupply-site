@@ -741,7 +741,7 @@ function renderDebug() {
     const fc = p.det?.status === "ok" ? p.det.face : null
     const e = fc ? eyeInfo(fc) : null
     const roll = e ? (e.angle * 180) / Math.PI : null
-    return `#${p.slot} ${p.det?.status ?? "-"} src=${fc?.src ?? "-"} eye=${f(e ? e.dist / cropWidth(p.w, p.h) : null, 3)} ratio=${f(p.assess?.ratio)} roll=${f(roll, 1)} yaw=${f(fc?.yaw, 1)} pitch=${f(fc?.pitch, 1)} jaw=${f(fc?.jawOpen)} squint=${f(fc?.squint)} -> ${p.assess?.state ?? "-"}/${p.assess?.reason || ""} gamma=${f(p.gamma)}`
+    return `#${p.slot} ${p.det?.status ?? "-"} src=${fc?.src ?? "-"} eye=${f(e ? e.dist / cropWidth(p.w, p.h) : null, 3)} ratio=${f(p.assess?.ratio)} by=${p.assess?.by ?? "-"} roll=${f(roll, 1)} yaw=${f(fc?.yaw, 1)} pitch=${f(fc?.pitch, 1)} jaw=${f(fc?.jawOpen)} squint=${f(fc?.squint)} -> ${p.assess?.state ?? "-"}/${p.assess?.reason || ""} gamma=${f(p.gamma)}`
   })
   el.textContent = `ref=#${state.ref ?? "-"} zoom=${f(state.coverZ)} err=${align.lastError ?? "-"}\n` + rows.join("\n")
   el.hidden = false
