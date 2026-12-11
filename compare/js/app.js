@@ -134,7 +134,7 @@ function fitFrames() {
 }
 function setupFit() {
   let raf = 0
-  const kick = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; fitFrames() }) }
+  const kick = () => { if (!raf) raf = setTimeout(() => { raf = 0; fitFrames() }, 0) }   // rAF 가 아니라 timer — 맞춤 그리기의 rAF 와 섞이지 않게
   const ro = new ResizeObserver(kick)
   for (const id of ["s-camera", "s-compare", "slots", "cam-dock", "cmp-dock", "cmp-top"]) ro.observe($(id))
   addEventListener("resize", kick)
